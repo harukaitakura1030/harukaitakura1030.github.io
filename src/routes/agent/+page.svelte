@@ -1,10 +1,10 @@
 <script lang="ts">
   import { browser } from "$app/environment";
   import { page } from "$app/state";
-  import { Role } from "$lib/constants/common";
+  import { Role, Status } from "$lib/constants/common";
   import { agentSettings } from "$lib/stores/agent-settings";
-  import { realtimeSettings } from "$lib/stores/realtime-settings";
   import {
+    isNightAction,
     Request,
     type Info,
     type Judge,
@@ -13,15 +13,18 @@
     type Talk,
   } from "$lib/types/agent";
   import { type AgentSettings } from "$lib/types/agent-settings";
+  import { createAgentPhaseTracker, getFinishedGameResult, type PhaseAnnouncement } from "$lib/utils/agent-phases";
   import { agentSocketState } from "$lib/utils/agent-socket";
-  import { onDestroy } from "svelte";
+  import { getVoteResults } from "$lib/utils/agent-votes";
+  import { onDestroy, tick } from "svelte";
   import { _ } from "svelte-i18n";
   import "../../app.css";
   import ActionBar from "./ActionBar.svelte";
   import AgentColumn from "./AgentColumn.svelte";
+  import GuideColumn from "./GuideColumn.svelte";
   import Navbar from "./Navbar.svelte";
+  import PhaseOverlay from "./PhaseOverlay.svelte";
   import TalkColumn from "./TalkColumn.svelte";
-  import HlsAudioPlayer from "../realtime/HlsAudioPlayer.svelte";
 
   import { realtimeSocketState } from "$lib/utils/realtime-socket";
   import type { Packet as RealtimePacket } from "$lib/types/realtime";
@@ -29,7 +32,6 @@
   let settings = $state<AgentSettings | undefined>(undefined);
   let status = $state("");
   let deadline = $state<number | null>(null);
-  let entries = $state<(Packet | string)[]>([]);
   let agent = $state<string | null>(null);
   let role = $state<Role | null>(null);
   let profile = $state<string | null>(null);
@@ -42,9 +44,71 @@
   let whisperHistory = $state<Talk[]>([]);
   let executedAgents = $state<string[]>([]);
   let attackedAgents = $state<string[]>([]);
-  let remain = $state<number | null>(null);
-  let animationFrameId = $state<number | null>(null);
 
+  let announcements = $state.raw<PhaseAnnouncement[]>([]);
+  let voteWait = $state.raw<PhaseAnnouncement>();
+  let phaseTracker = createAgentPhaseTracker();
+  let phaseGameId: string | undefined;
+  let lastPhasePacket: Packet | undefined;
+  const introGames = new WeakMap<PhaseAnnouncement, string>();
+
+  let matchPackets = $derived(info?.game_id ? $realtimeSocketState.entries[info.game_id] : undefined);
+  let votingFinished = $derived(matchPackets?.some((packet) => packet.day === info?.day && packet.event === "追放"));
+  let voteResults = $derived.by(() => {
+    const results = getVoteResults(info?.game_id, setting?.vote_visibility, matchPackets, $agentSocketState.entries);
+    // Keep queued outcomes concealed just like the player sidebar.
+    for (const notice of announcements.slice(1)) {
+      if (notice.kind === "voteEnd") results.delete(notice.day);
+    }
+    return results;
+  });
+  let activeAnnouncement = $derived(announcements[0]);
+  let nightActionBlocked = $derived(isNightAction(request) && announcements.some(
+    (notice) => notice.kind === "nightStart" && notice.day === info?.day,
+  ));
+  let sidebarStatuses = $derived.by(() => {
+    const statuses = { ...info?.status_map };
+    for (const name of executedAgents) {
+      if (Object.hasOwn(statuses, name)) statuses[name] = Status.DEAD;
+    }
+    // The first announcement is already visible; only conceal later results.
+    for (const notice of announcements.slice(1)) {
+      if (notice.kind === "voteEnd" && notice.outcome?.target) {
+        statuses[notice.outcome.target] = Status.ALIVE;
+      }
+    }
+    return statuses;
+  });
+  let elapsedAnnouncement = $state.raw<PhaseAnnouncement>();
+
+  $effect(() => {
+    const notice = activeAnnouncement;
+    if (!notice) return;
+    const timer = setTimeout(() => elapsedAnnouncement = notice, 3000);
+    return () => clearTimeout(timer);
+  });
+
+  $effect(() => {
+    const notice = activeAnnouncement;
+    if (!notice || elapsedAnnouncement !== notice || notice.kind === "gameEnd") return;
+    if (notice === voteWait && !votingFinished) return;
+    announcements = announcements.slice(1);
+    const gameId = introGames.get(notice);
+    if (gameId !== undefined) {
+      // Flush the keyed overlay removal before releasing the server.
+      void tick().then(() => agentSocketState.finishDayTalkIntro(gameId, notice.day));
+    }
+  });
+  let avatars = $derived(new Map(
+    matchPackets?.at(-1)?.agents.map(({ name, idx, avatar }) => [name, { idx, avatar }]),
+  ));
+  let gameResult = $derived(request === Request.FINISH && info
+    ? getFinishedGameResult(info, matchPackets)
+    : undefined);
+
+  function enqueueAnnouncements(next: PhaseAnnouncement[]) {
+    if (next.length) announcements = [...announcements, ...next];
+  }
 
   let unsubscribeRealtimeSocketState: (() => void) | null = null;
 
@@ -55,19 +119,8 @@
   let unsubscribeSocketState = agentSocketState.subscribe((socketState) => {
     status = socketState.status;
 
-    if (socketState.deadline) {
-      deadline = socketState.deadline.getTime();
-      updateDeadline();
-    } else {
-      deadline = null;
-      remain = null;
-      if (animationFrameId) {
-        cancelAnimationFrame(animationFrameId);
-        animationFrameId = null;
-      }
-    }
+    deadline = socketState.deadline?.getTime() ?? null;
 
-    entries = socketState.entries;
     agent = socketState.agent;
     role = socketState.role;
     profile = socketState.profile;
@@ -80,6 +133,34 @@
     whisperHistory = socketState.whisperHistory;
     executedAgents = socketState.executedAgents;
     attackedAgents = socketState.attackedAgents;
+
+    const gameId = socketState.info?.game_id;
+    if (gameId !== phaseGameId) {
+      phaseTracker = createAgentPhaseTracker();
+      phaseGameId = gameId;
+      lastPhasePacket = undefined;
+      announcements = [];
+      voteWait = undefined;
+    }
+    const packet = socketState.entries.at(-1);
+    if (gameId && typeof packet === "object" && packet !== lastPhasePacket) {
+      lastPhasePacket = packet;
+      voteWait = packet.request === Request.DAILY_FINISH && info && info.day > 0 &&
+        info.status_map[info.agent] === Status.ALIVE
+        ? { kind: "waitForVote", day: info.day }
+        : undefined;
+      const notices = phaseTracker.receive(packet);
+      if (packet.request === Request.DAY_TALK_INTRO && packet.info) {
+        const intro = notices.find((notice) => notice.kind === "discussionStart");
+        if (intro) introGames.set(intro, packet.info.game_id);
+      }
+      enqueueAnnouncements(notices);
+      if (voteWait) enqueueAnnouncements([voteWait]);
+    } else if (info && request === Request.VOTE && typeof packet === "string" && voteWait?.kind !== "waitForOthers") {
+      phaseTracker.voteSubmitted();
+      voteWait = { kind: "waitForOthers", day: info.day };
+      enqueueAnnouncements([voteWait]);
+    }
   });
 
   function connectWithParams() {
@@ -99,31 +180,6 @@
       }));
       agentSocketState.connect();
     }
-  }
-
-  function updateDeadline() {
-    if (deadline === null) return;
-
-    const calculateRemaining = () => {
-      if (deadline === null) return;
-
-      const now = Date.now();
-      const remainingTime = Math.max(0, deadline - now);
-      remain = remainingTime;
-
-      if (remainingTime > 0) {
-        animationFrameId = requestAnimationFrame(calculateRemaining);
-      } else {
-        remain = 0;
-        animationFrameId = null;
-      }
-    };
-
-    if (animationFrameId) {
-      cancelAnimationFrame(animationFrameId);
-    }
-
-    animationFrameId = requestAnimationFrame(calculateRemaining);
   }
 
   function handleSendMessage(message: string) {
@@ -208,6 +264,12 @@
       return;
     }
 
+    const day = info.day;
+    enqueueAnnouncements(phaseTracker.observePublicActivity(day, {
+      discussion: packets.some((packet) => packet.day === day && packet.is_day && packet.event === "トーク"),
+      voting: packets.some((packet) => packet.day === day && (packet.event === "投票" || packet.event === "追放")),
+    }));
+
     const newTalks = packets
       .map(realtimePacketToTalk)
       .filter((talk): talk is Talk => talk !== null)
@@ -250,34 +312,25 @@
       window.removeEventListener("beforeunload", handleBeforeUnload);
       window.removeEventListener("popstate", handlePopState);
 
-      if (animationFrameId) {
-        cancelAnimationFrame(animationFrameId);
-      }
-
       unsubscribeSettings();
       unsubscribeSocketState();
+      agentSocketState.disconnect();
     });
   }
 </script>
 
 <main class="h-screen flex flex-col bg-base-300">
-  <Navbar />
-  {#if info?.game_id}
-    <div class="px-4 pt-2">
-      <HlsAudioPlayer
-        url={$realtimeSettings.connection.url}
-        gameId={info.game_id}
-      />
-    </div>
-  {/if}
+  <Navbar gameId={info?.game_id} />
   {#if info !== null}
-    <div class="overflow-y-hidden flex grow overflox-x-auto gap-4 p-4">
+    <div class="flex min-h-0 grow gap-4 overflow-x-auto overflow-y-hidden p-4">
       <AgentColumn
         {agent}
+        {avatars}
         {role}
         {profile}
         {request}
         {info}
+        statuses={sidebarStatuses}
         {mediumResults}
         {divineResults}
         {executedAgents}
@@ -286,24 +339,26 @@
       <TalkColumn
         header={$_("agent.talkHistory")}
         talks={talkHistory}
+        {voteResults}
         agents={Object.keys(info?.status_map ?? {})}
       />
-      {#if role === Role.WEREWOLF}
-        <TalkColumn
-          header={$_("agent.whisperHistory")}
-          talks={whisperHistory}
+      {#key info.game_id}
+        <GuideColumn
+          isWolf={role === Role.WEREWOLF}
+          {whisperHistory}
           agents={Object.keys(info?.status_map ?? {})}
         />
-      {/if}
+      {/key}
     </div>
-    {#if remain !== null && request !== null && [Request.TALK, Request.TALK_BROADCAST, Request.WHISPER, Request.VOTE, Request.DIVINE, Request.GUARD, Request.ATTACK].includes(request as Request)}
-      <ActionBar
-        {remain}
-        {setting}
-        {request}
-        {info}
-        onSendMessage={handleSendMessage}
-      />
+    {#if !nightActionBlocked && (request === Request.TALK_PHASE_START || (deadline !== null && request !== null && [Request.TALK, Request.TALK_BROADCAST, Request.VOTE, Request.DIVINE, Request.GUARD, Request.ATTACK, Request.WHISPER].includes(request)))}
+      <div class="relative z-50 flex-none">
+        <ActionBar
+          {setting}
+          {request}
+          {info}
+          onSendMessage={handleSendMessage}
+        />
+      </div>
     {/if}
   {:else if settings?.display.largeScale}
     <div class="flex items-center justify-center h-full">
@@ -316,4 +371,17 @@
       <span class="text-lg font-bold">{$_("agent.notConnected")}</span>
     </div>
   {/if}
+  <div aria-live="polite" aria-atomic="true">
+    {#if activeAnnouncement}
+      {#key activeAnnouncement}
+        <PhaseOverlay
+          announcement={activeAnnouncement}
+          result={gameResult}
+          {avatars}
+          canDismiss={elapsedAnnouncement === activeAnnouncement}
+          onadvance={() => { announcements = announcements.slice(1); }}
+        />
+      {/key}
+    {/if}
+  </div>
 </main>

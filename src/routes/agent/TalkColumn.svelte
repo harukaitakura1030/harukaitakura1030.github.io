@@ -1,75 +1,60 @@
 <script lang="ts">
   import { agentSettings } from "$lib/stores/agent-settings";
-  import { DefaultProfileAvatars, type Talk } from "$lib/types/agent";
-  import type { AgentSettings } from "$lib/types/agent-settings";
-  import { onDestroy, onMount } from "svelte";
+  import { type Talk } from "$lib/types/agent";
+  import type { VoteResult } from "$lib/utils/agent-votes";
   import ChatBubble from "./ChatBubble.svelte";
+  import VoteSummary from "./VoteSummary.svelte";
 
-  let { header, talks, agents }: { header: string; talks: Talk[]; agents: string[] } = $props();
+  let { header, talks, agents, voteResults, embedded = false }: {
+    header: string;
+    talks: Talk[];
+    agents: string[];
+    voteResults?: ReadonlyMap<number, VoteResult>;
+    embedded?: boolean;
+  } = $props();
 
-  let settings = $state<AgentSettings>();
+  let days = $derived.by(() => {
+    const available = new Set(talks.map(talk => talk.day));
+    for (const day of voteResults?.keys() ?? []) available.add(day);
+    return [...available].sort((a, b) => b - a);
+  });
+  let selectedDay = $state<number>();
+  let day = $derived(selectedDay !== undefined && days.includes(selectedDay) ? selectedDay : days[0]);
+  let result = $derived(voteResults?.get(day));
+  let history = $state<HTMLDivElement>();
+  let summary = $state<HTMLDivElement>();
+  let lastShownDay = -1;
 
-  onMount(() => {
-    const unsubscribe = agentSettings.subscribe((value) => {
-      settings = value;
-    });
-
-    onDestroy(unsubscribe);
+  $effect(() => {
+    if (summary && history && day === days[0] && day > lastShownDay) {
+      history.scrollTop = summary.offsetTop;
+      lastShownDay = day;
+    }
   });
 </script>
 
-<div class="flex-[0_0_600px] rounded-lg bg-base-200">
-  <div class="flex flex-col h-full p-4">
-    {#if settings?.display.largeScale}
-      <h2 class="text-3xl font-bold pb-2">{header}</h2>
-      <div class="grow overflow-y-auto pr-4">
-        {#if talks.length > 0}
-          {@const days = [...new Set(talks.map((t) => t.day))].sort(
-            (a, b) => b - a,
-          )}
-          <div class="tabs tabs-border">
-            {#each days as day}
-              <input
-                type="radio"
-                name="talk_days"
-                class="tab text-lg font-bold"
-                checked={day === days[0]}
-                aria-label={`${day}日目`}
-              />
-              <div class="tab-content my-4">
-                {#each talks.filter((t) => t.day === day) as talk}
-                  <ChatBubble {talk} {agents}></ChatBubble>
-                {/each}
-              </div>
-            {/each}
-          </div>
-        {/if}
-      </div>
-    {:else}
-      <h2 class="text-xl font-bold pb-2">{header}</h2>
-      <div class="grow overflow-y-auto pr-4">
-        {#if talks.length > 0}
-          {@const days = [...new Set(talks.map((t) => t.day))].sort(
-            (a, b) => b - a,
-          )}
-          <div class="tabs tabs-border">
-            {#each days as day}
-              <input
-                type="radio"
-                name="talk_days"
-                class="tab"
-                checked={day === days[0]}
-                aria-label={`${day}日目`}
-              />
-              <div class="tab-content my-4">
-                {#each talks.filter((t) => t.day === day) as talk}
-                  <ChatBubble {talk} {agents}></ChatBubble>
-                {/each}
-              </div>
-            {/each}
-          </div>
-        {/if}
-      </div>
-    {/if}
-  </div>
-</div>
+<section class="flex min-h-0 flex-col {embedded ? 'h-full' : 'w-[600px] min-w-[360px] rounded-lg bg-base-200 p-4'}">
+  <header class="flex items-center gap-3 pb-2">
+    <h2 class:sr-only={embedded} class="shrink-0 font-bold {$agentSettings.display.largeScale ? 'text-3xl' : 'text-xl'}">{header}</h2>
+    <div class="flex gap-1 overflow-x-auto" role="group" aria-label={header}>
+      {#each days as option (option)}
+        <button class="btn btn-sm shrink-0" class:btn-active={day === option}
+          aria-pressed={day === option} onclick={() => selectedDay = option}>
+          {option}日目
+        </button>
+      {/each}
+    </div>
+  </header>
+  {#key day}
+    <div bind:this={history} class="relative min-h-0 grow overflow-y-auto pr-4">
+      {#each talks.filter((talk) => talk.day === day) as talk}
+        <ChatBubble {talk} {agents} />
+      {/each}
+      {#if result}
+        <div bind:this={summary} class="pt-3">
+          <VoteSummary {result} />
+        </div>
+      {/if}
+    </div>
+  {/key}
+</section>

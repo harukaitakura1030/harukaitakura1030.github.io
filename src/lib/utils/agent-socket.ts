@@ -51,12 +51,14 @@ function createAgentSocketState() {
     let actionTimeout: number | null = null;
     let actionTimer: Timer | null = null;
     let preserveStateOnClose = false;
+    let pendingIntro: Packet | undefined;
 
     const unsubscribe = agentSettings.subscribe((value) => {
         settings = value;
     });
 
     function disconnect(options: { preserveState?: boolean } = {}) {
+        pendingIntro = undefined;
         if (socket) {
             socket.onclose = null;
             socket.onerror = null;
@@ -110,6 +112,9 @@ function createAgentSocketState() {
             socketUrl.searchParams.set('token', settings.connection.token);
         }
 
+        socketUrl.searchParams.set('day_talk_intro', '1');
+        socketUrl.searchParams.set('execution_result', '1');
+        socketUrl.searchParams.set('night_start', '1');
         socket = new WebSocket(socketUrl.toString());
 
         socket.onopen = () => {
@@ -130,6 +135,9 @@ function createAgentSocketState() {
                 const date = Date.now();
                 const packet = JSON.parse(event.data) as Packet;
 
+                if (packet.request !== Request.NIGHT_START) {
+                    pendingIntro = packet.request === Request.DAY_TALK_INTRO ? packet : undefined;
+                }
                 update(state => processPacket(state, packet));
                 handlePacketRequest(packet, date);
             } catch (e) {
@@ -140,6 +148,7 @@ function createAgentSocketState() {
 
 
     function send(text: string) {
+        if (pendingIntro) return;
         if (actionTimer) {
             actionTimer.clear();
             actionTimer = null;
@@ -160,6 +169,15 @@ function createAgentSocketState() {
     }
 
     function processPacket(state: AgentSocket, packet: Packet): AgentSocket {
+        if (packet.request === Request.NIGHT_START) {
+            if (!state.info || !packet.info || packet.info.game_id !== state.info.game_id ||
+                packet.info.day !== state.info.day) return state;
+            actionTimer?.clear();
+            actionTimer = null;
+            // This notification carries no player state and needs no response.
+            return { ...state, entries: [...state.entries, packet], request: packet.request, deadline: null };
+        }
+
         const newState = {
             ...state,
             entries: [...state.entries, packet],
@@ -183,13 +201,17 @@ function createAgentSocketState() {
                 }
             }
 
-            if (packet.info.executed_agent) {
-                newState.executedAgents.push(packet.info.executed_agent);
-            }
-
             if (packet.info.attacked_agent) {
                 newState.attackedAgents.push(packet.info.attacked_agent);
             }
+        }
+
+        // The next day's info repeats the execution announced after voting.
+        const executedAgent = packet.request === Request.EXECUTION_RESULT
+            ? packet.executed_agent
+            : packet.info?.executed_agent;
+        if (executedAgent && !newState.executedAgents.includes(executedAgent)) {
+            newState.executedAgents = [...newState.executedAgents, executedAgent];
         }
 
         if (packet.setting) {
@@ -216,6 +238,13 @@ function createAgentSocketState() {
 
     function handlePacketRequest(packet: Packet, date: number) {
         switch (packet.request) {
+            case Request.DAY_TALK_INTRO:
+            case Request.TALK_PHASE_END:
+            case Request.EXECUTION_RESULT:
+                actionTimer?.clear();
+                actionTimer = null;
+                update(state => ({ ...state, deadline: null }));
+                break;
             case Request.NAME:
                 send(settings?.team || 'viewer' + Math.floor(Math.random() * 1000));
                 break;
@@ -250,6 +279,11 @@ function createAgentSocketState() {
 
     return {
         subscribe,
+        finishDayTalkIntro(gameId: string, day: number) {
+            if (pendingIntro?.info?.game_id !== gameId || pendingIntro.info.day !== day ||
+                socket?.readyState !== WebSocket.OPEN) return;
+            socket.send(JSON.stringify({ response: "DAY_TALK_INTRO_DONE", game_id: gameId, day }));
+        },
         connect,
         disconnect,
         send,

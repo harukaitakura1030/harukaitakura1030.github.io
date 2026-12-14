@@ -6,6 +6,10 @@
   import { onDestroy } from "svelte";
   import { _ } from "svelte-i18n";
 
+  import HlsAudioPlayer from "../realtime/HlsAudioPlayer.svelte";
+  import { realtimeSettings } from "$lib/stores/realtime-settings";
+
+  let { gameId }: { gameId?: string } = $props();
   let settings = $state<AgentSettings>();
   let status = $state<string>();
 
@@ -136,6 +140,12 @@
         <div class="my-2">
           <LanguageSwitcher />
         </div>
+        {#if gameId}
+          <details>
+            <summary class="cursor-pointer font-bold">VOICEVOX</summary>
+            <HlsAudioPlayer url={$realtimeSettings.connection.url} {gameId} />
+          </details>
+        {/if}
       </div>
     </div>
     <form method="dialog" class="modal-backdrop">

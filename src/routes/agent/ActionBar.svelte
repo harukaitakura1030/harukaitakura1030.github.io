@@ -8,13 +8,11 @@
   import { _ } from "svelte-i18n";
 
   let {
-    remain,
     setting,
     request,
     info,
     onSendMessage,
   }: {
-    remain: number | null;
     setting: Setting | null;
     request: Request | null;
     info: Info | null;
@@ -25,31 +23,6 @@
   let remainingLength = $state(0);
   let settings = $state<AgentSettings | undefined>(undefined);
   let input = $state<HTMLInputElement | null>(null);
-
-  const progressValue = $derived(
-    remain !== null ? (remain / (setting?.timeout.action ?? 60000)) * 100 : 0,
-  );
-
-  const remainMinutes = $derived(
-    remain !== null ? Math.floor(remain / 60000) : 0,
-  );
-
-  const remainSeconds = $derived(
-    remain !== null ? Math.floor((remain % 60000) / 1000) : 0,
-  );
-
-  const isInputRequiredRequest = $derived(
-    request !== null &&
-      [
-        Request.TALK,
-        Request.TALK_BROADCAST,
-        Request.WHISPER,
-        Request.VOTE,
-        Request.DIVINE,
-        Request.GUARD,
-        Request.ATTACK,
-      ].includes(request as Request),
-  );
 
   const isTargetSelectionMode = $derived(
     request !== null &&
@@ -62,7 +35,7 @@
     if (!request || !setting) return 0;
 
     const config =
-      request === Request.TALK || request === Request.TALK_BROADCAST
+      request === Request.TALK || request === Request.TALK_PHASE_START || request === Request.TALK_BROADCAST
         ? setting.talk.max_length
         : request === Request.WHISPER
           ? setting.whisper.max_length
@@ -130,6 +103,14 @@
   }
 </script>
 
+{#snippet remainingTalks()}
+  {#if !isTargetSelectionMode && info?.remain_count != null}
+    <span class="shrink-0 font-bold" aria-live="polite">
+      {$_("agent.remainingTalks", { values: { count: info.remain_count } })}
+    </span>
+  {/if}
+{/snippet}
+
 <form
   class="flex-none bg-base-200"
   data-sveltekit-keepfocus
@@ -137,20 +118,7 @@
 >
   {#if settings?.display.largeScale}
     <div class="flex gap-2 items-center px-4 pt-4 pb-4 overflow-x-auto">
-      <span class="countdown font-mono text-3xl">
-        {#if remain && remain > 60000}
-          <span
-            style="--value:{remainMinutes};"
-            aria-live="polite"
-            aria-label={remainMinutes.toString()}>{remainMinutes}</span
-          >m
-        {/if}
-        <span
-          style="--value:{remainSeconds};"
-          aria-live="polite"
-          aria-label={remainSeconds.toString()}>{remainSeconds}</span
-        >s
-      </span>
+      {@render remainingTalks()}
       <span
         class="bg-primary text-primary-content w-full py-2 text-3xl font-bold text-nowrap text-center"
       >
@@ -231,28 +199,9 @@
         {$_("agent.send")}
       </button>
     </div>
-    <div class="-mt-2 mx-4 mb-2">
-      <progress class="progress" value={progressValue} max="100"></progress>
-    </div>
   {:else}
     <div class="flex gap-2 items-center p-4 overflow-x-auto">
-      <span class="countdown font-mono text-2xl">
-        {#if remain && remain > 60000}
-          <span
-            style="--value:{Math.floor(remain / 60000)};"
-            aria-live="polite"
-            aria-label={Math.floor(remain / 60000).toString()}
-            >{Math.floor(remain / 60000)}</span
-          >m
-        {/if}
-        <span
-          style="--value:{Math.floor((remain ? remain % 60000 : 0) / 1000)};"
-          aria-live="polite"
-          aria-label={Math.floor(
-            (remain ? remain % 60000 : 0) / 1000,
-          ).toString()}>{Math.floor((remain ? remain % 60000 : 0) / 1000)}</span
-        >s
-      </span>
+      {@render remainingTalks()}
       {#if isTargetSelectionMode}
         <span
           class="bg-primary text-primary-content text-lg font-bold text-nowrap"
@@ -333,9 +282,6 @@
         <iconify-icon icon="mdi:send"></iconify-icon>
         {$_("agent.send")}
       </button>
-    </div>
-    <div class="-mt-2 mx-4 mb-2">
-      <progress class="progress" value={progressValue} max="100"></progress>
     </div>
   {/if}
 </form>

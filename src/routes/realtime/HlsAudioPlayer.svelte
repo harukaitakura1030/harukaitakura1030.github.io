@@ -136,6 +136,7 @@
 <div class="flex w-full items-center gap-4 py-2">
   <audio
     bind:this={audioElement}
+    volume={currentVolume}
     onplay={handleAudioPlay}
     onpause={handleAudioPause}
     onended={handleAudioEnded}

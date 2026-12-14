@@ -107,6 +107,33 @@
     "particle": "が"
   },
   "agent": {
+    "phases": {
+      "day": "{day}日目",
+      "discussionStart": "昼の議論開始",
+      "discussionEnd": "昼の議論終了",
+      "voteStart": "投票開始",
+      "waitForVote": "投票開始までお待ちください",
+      "waitForOthers": "全員の投票が終了するまでお待ちください",
+      "voteEnd": "投票終了",
+      "nightStart": "夜開始",
+      "nightEnd": "夜終了",
+      "gameEnd": "ゲーム終了",
+      "exiled": "追放",
+      "attacked": "襲撃",
+      "noExile": "誰も追放されませんでした",
+      "noVictim": "襲撃による犠牲者はいませんでした",
+      "victory": "{team}の勝利",
+      "noWinner": "勝利陣営なし",
+      "resultPending": "勝利結果はまだ届いていません",
+      "dismiss": "演出を閉じる"
+    },
+    "votes": {
+      "title": "投票結果",
+      "counts": "得票数",
+      "count": "{count}票",
+      "empty": "有効な投票はありませんでした",
+      "executed": "{name}が追放されました"
+    },
     "talkHistory": "トーク履歴",
     "whisperHistory": "囁き履歴",
     "agentSettings": "エージェント設定",
@@ -114,6 +141,7 @@
     "notConnected": "未接続",
     "selectTarget": "対象を選択してください",
     "enterContent": "内容を入力してください",
+    "remainingTalks": "残り発言回数：{count}回",
     "remainingChars": "残り{count}文字",
     "exceededChars": "{count}文字超過",
     "send": "送信"
@@ -238,6 +266,14 @@
     "request": {
       "NAME": "名前",
       "TALK": "トーク",
+      "TALK_PHASE_START": "議論開始",
+      "DAY_TALK_INTRO": "議論開始の演出",
+      "EXECUTION_RESULT": "追放結果",
+      "NIGHT_START": "夜開始",
+      "TALK_PHASE_END": "議論終了",
+      "WHISPER_PHASE_START": "囁き開始",
+      "WHISPER_PHASE_END": "囁き終了",
+      "WHISPER_BROADCAST": "囁きの共有",
       "TALK_BROADCAST": "全体発話",
       "WHISPER": "囁き",
       "VOTE": "投票",

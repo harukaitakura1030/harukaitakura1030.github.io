@@ -1,19 +1,33 @@
 import { Species, type Role, type Status } from "$lib/constants/common";
 
-export interface Packet {
-    request: Request;
+interface AgentRequestPacket {
+    request: Exclude<Request, Request.NIGHT_START>;
+    executed_agent?: string;
     info: Info | undefined;
     setting: Setting | undefined;
     talk_history: Talk[] | undefined;
     whisper_history: Talk[] | undefined;
 }
 
+export type Packet = AgentRequestPacket | {
+    request: Request.NIGHT_START;
+    info: Pick<Info, "game_id" | "day">;
+};
+
 export enum Request {
+    DAY_TALK_INTRO = "DAY_TALK_INTRO",
+    NIGHT_START = "NIGHT_START",
     NAME = "NAME",
     TALK = "TALK",
     TALK_BROADCAST = "TALK_BROADCAST",
+    TALK_PHASE_START = "TALK_PHASE_START",
+    TALK_PHASE_END = "TALK_PHASE_END",
     WHISPER = "WHISPER",
+    WHISPER_PHASE_START = "WHISPER_PHASE_START",
+    WHISPER_PHASE_END = "WHISPER_PHASE_END",
+    WHISPER_BROADCAST = "WHISPER_BROADCAST",
     VOTE = "VOTE",
+    EXECUTION_RESULT = "EXECUTION_RESULT",
     DIVINE = "DIVINE",
     GUARD = "GUARD",
     ATTACK = "ATTACK",
@@ -21,6 +35,11 @@ export enum Request {
     DAILY_INITIALIZE = "DAILY_INITIALIZE",
     DAILY_FINISH = "DAILY_FINISH",
     FINISH = "FINISH"
+}
+
+export function isNightAction(request: Request | null): boolean {
+    return request === Request.DIVINE || request === Request.GUARD ||
+        request === Request.ATTACK || request === Request.WHISPER;
 }
 
 export interface Info {

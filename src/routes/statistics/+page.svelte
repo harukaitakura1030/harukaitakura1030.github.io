@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { browser } from "$app/environment";
   import { base } from "$app/paths";
   import LanguageSwitcher from "$lib/components/LanguageSwitcher.svelte";
   import { _ } from "svelte-i18n";
@@ -27,6 +28,7 @@
   }, {}) as Record<string, string>;
 
   async function loadCsvFiles() {
+    if (!browser) return [];
     const loadedFiles: CsvFile[] = [];
 
     for (const [name, path] of Object.entries(assetCsvs)) {

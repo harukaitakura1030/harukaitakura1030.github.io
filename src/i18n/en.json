@@ -107,6 +107,33 @@
     "particle": ""
   },
   "agent": {
+    "phases": {
+      "day": "Day {day}",
+      "discussionStart": "Discussion Begins",
+      "discussionEnd": "Discussion Ends",
+      "voteStart": "Voting Begins",
+      "waitForVote": "Please wait for your turn to vote",
+      "waitForOthers": "Please wait for everyone to finish voting",
+      "voteEnd": "Voting Ends",
+      "nightStart": "Night Begins",
+      "nightEnd": "Night Ends",
+      "gameEnd": "Game Over",
+      "exiled": "Exiled",
+      "attacked": "Attacked",
+      "noExile": "No one was exiled",
+      "noVictim": "No one was killed in the attack",
+      "victory": "{team} wins",
+      "noWinner": "No winning faction",
+      "resultPending": "The result has not arrived yet",
+      "dismiss": "Close announcement"
+    },
+    "votes": {
+      "title": "Voting Results",
+      "counts": "Votes received",
+      "count": "{count, plural, one {# vote} other {# votes}}",
+      "empty": "No valid votes were cast",
+      "executed": "{name} was exiled"
+    },
     "talkHistory": "Talk History",
     "whisperHistory": "Whisper History",
     "agentSettings": "Agent Settings",
@@ -114,6 +141,7 @@
     "notConnected": "Not Connected",
     "selectTarget": "Please select a target",
     "enterContent": "Please enter content",
+    "remainingTalks": "Remaining turns: {count}",
     "remainingChars": "{count} characters remaining",
     "exceededChars": "{count} characters exceeded",
     "send": "Send"
@@ -238,6 +266,14 @@
     "request": {
       "NAME": "Name",
       "TALK": "Talk",
+      "TALK_PHASE_START": "Discussion started",
+      "DAY_TALK_INTRO": "Discussion introduction",
+      "EXECUTION_RESULT": "Execution result",
+      "NIGHT_START": "Night started",
+      "TALK_PHASE_END": "Discussion ended",
+      "WHISPER_PHASE_START": "Whisper phase started",
+      "WHISPER_PHASE_END": "Whisper phase ended",
+      "WHISPER_BROADCAST": "Whisper broadcast",
       "TALK_BROADCAST": "Broadcast Talk",
       "WHISPER": "Whisper",
       "VOTE": "Vote",

@@ -156,7 +156,7 @@
           <!-- Section header -->
           <div class="flex items-center gap-2">
             <label class="label cursor-pointer flex-1 p-0">
-              <span class="label-text flex items-center gap-2">
+              <span id="display-label-{section.key}" class="label-text flex items-center gap-2">
                 <iconify-icon icon={section.icon} inline></iconify-icon>
                 {#if section.key === "beforeWhisper"}
                   {$_("archive.whispers")} ({$_("displaySettings.before")})
@@ -194,6 +194,8 @@
             {#if sectionSettings.fields}
               <button
                 class="btn btn-ghost btn-xs"
+                aria-labelledby="display-label-{section.key}"
+                aria-expanded={!!isExpanded}
                 onclick={() => toggleExpanded(section.key)}
               >
                 <iconify-icon
